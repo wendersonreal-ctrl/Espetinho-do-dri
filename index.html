@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+<title>Espetinho do Dri - Sistema Completo</title>
+
+<style>
+body {background:#111; color:white; font-family:Arial; padding:10px;}
+input,select,button {width:100%; padding:10px; margin:5px 0; border-radius:8px; border:none;}
+button {background:orange; font-weight:bold;}
+.card {background:#222; padding:10px; margin:5px 0; border-radius:10px;}
+.qtd {display:flex; justify-content:space-between; align-items:center;}
+.qtd button {width:30%; font-size:18px;}
+.modal {
+    display: none;
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0,0,0,0.8);
+    z-index: 1000;
+    justify-content: center;
+    align-items: center;
+}
+.modal-content {
+    background: #222;
+    width: 90%;
+    max-width: 500px;
+    max-height: 80%;
+    border-radius: 15px;
+    padding: 15px;
+    overflow-y: auto;
+    color: white;
+}
+.modal-content h3 { margin-top: 0; }
+.item-quantidade {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+    padding: 5px;
+    background: #333;
+    border-radius: 8px;
+}
+.item-quantidade label { flex: 2; }
+.item-quantidade input {
+    width: 60px;
+    text-align: center;
+    background: #444;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    padding: 5px;
+}
+.item-quantidade button {
+    width: 30px;
+    padding: 5px;
+    margin: 0;
+}
+.modal-buttons { display: flex; gap: 10px; margin-top: 15px; }
+.modal-buttons button { flex: 1; }
+.btn-cancelar { background: #c0392b; }
+.btn-caixa { background: #27ae60; }
+.btn-config { background: #f39c12; }
+.btn-fechar-pedido { background: #e67e22; margin-top: 10px; }
+.btn-relatorio { background: #8e44ad; }
+.status-excedido { color: #e74c3c; font-weight: bold; margin-top: 10px; text-align: center; }
+.row-buttons { display: flex; gap: 10px; margin-top: 5px; }
+.row-buttons button { flex: 1; margin: 0; }
+</style>
+</head>
+
+<body>
+
+<h2>🔥 Espetinho do Dri</h2>
+
+<div style="display: flex; gap: 10px;">
+    <input id="mesa" placeholder="Mesa" style="flex:2;">
+    <button id="btnCarregarMesa" style="width: auto; background:#2980b9;">📂 Carregar</button>
+</div>
+<input id="cliente" placeholder="Cliente">
+
+<select id="tipo">
+<option>Consumo</option>
+<option>Levar</option>
+</select>
+
+<div style="display: flex; gap: 10px; flex-wrap: wrap;">
+    <button onclick="cancelarPedido()" class="btn-cancelar">❌ Cancelar Pedido</button>
+    <button onclick="imprimirPedido()" style="background:#3498db;">🖨️ Imprimir Pedido</button>
+    <button onclick="imprimirCozinha()" style="background:#e67e22;">👨‍🍳 Imprimir Cozinha</button>
+    <button onclick="fecharCaixa()" class="btn-caixa">💰 Fechar Caixa</button>
+    <button onclick="abrirConfigImpressora()" class="btn-config">⚙️ Configurar Impressora</button>
+    <button onclick="gerarRelatorioFinal()" class="btn-relatorio">📊 Relatório Final</button>
+</div>
+
+<h3>🍢 Cardápio</h3>
+<div id="produtos"></div>
+
+<h3>🧾 Pedido</h3>
+<div id="pedido"></div>
+
+<h3>Total: R$ <span id="total">0.00</span></h3>
+
+<button id="btnFecharPedido" class="btn-fechar-pedido">✅ Fechar Pedido e Imprimir</button>
+
+<button onclick="solicitarPagamento('Pix')">Pix</button>
+<button onclick="solicitarPagamento('Dinheiro')">Dinheiro</button>
+<button onclick="solicitarPagamento('Cartão')">Cartão</button>
+
+<!-- Modais -->
+<div id="modalSelecao" class="modal"><div class="modal-content"><h3 id="modalTitulo">Selecione os espetos</h3><div id="listaItensModal"></div><div id="statusExcedido" class="status-excedido"></div><div class="modal-buttons"><button id="btnConfirmarModal">Confirmar</button><button id="btnCancelarModal">Cancelar</button></div></div></div>
+
+<div id="modalConfig" class="modal"><div class="modal-content"><h3>⚙️ Configuração da Impressora Bluetooth</h3><label>Pacote do aplicativo (RawBT):</label><input type="text" id="configPacote" placeholder="ru.a402d.rawbtprinter" value="ru.a402d.rawbtprinter" style="background:#333; color:white;"><label>Endereço MAC da impressora (OBRIGATÓRIO):</label><input type="text" id="configEndereco" placeholder="00:11:22:AA:BB:CC" style="background:#333; color:white;"><div class="modal-buttons"><button id="btnSalvarConfig">Salvar</button><button id="btnTestarConfig">Testar Impressão</button><button id="btnFecharConfig">Fechar</button></div><p style="font-size:12px;">📌 Como obter o MAC: Abra o app RawBT → Configurações → Impressoras → selecione sua impressora e copie o endereço MAC.</p></div></div>
+
+<div id="modalPagamento" class="modal"><div class="modal-content"><h3>💳 Escolha a forma de pagamento</h3><div class="modal-buttons"><button id="btnPagamentoPix" style="background:#3498db;">💰 Pix</button><button id="btnPagamentoDinheiro" style="background:#27ae60;">💵 Dinheiro</button><button id="btnPagamentoCartao" style="background:#f39c12;">💳 Cartão</button><button id="btnCancelarPagamento" class="btn-cancelar">Cancelar</button></div></div></div>
+
+<div id="modalRelatorio" class="modal"><div class="modal-content"><h3>📊 Relatório Final do Expediente</h3><div id="conteudoRelatorio" style="white-space: pre-wrap; font-family: monospace; font-size: 14px;"></div><div class="modal-buttons"><button id="btnImprimirRelatorio">Imprimir Relatório</button><button id="btnFecharRelatorio">Fechar</button></div></div></div>
+
+<script>
+var firebaseConfig = { databaseURL: "https://dri-espetaria-default-rtdb.firebaseio.com/" };
+firebase.initializeApp(firebaseConfig);
+var db = firebase.database();
+
+// Lista completa de produtos
+let produtos = [
+    {nome:"Carne", preco:10},{nome:"Frango", preco:10},{nome:"Kafta", preco:10},{nome:"Linguiça Toscana", preco:10},{nome:"Linguiça Apimentada", preco:10},{nome:"Pão de Alho", preco:10},{nome:"Costela", preco:10},{nome:"Coração", preco:10},{nome:"Queijo Coalho", preco:10},{nome:"Tulipa", preco:10},
+    {nome:"Medalhão Frango", preco:12},{nome:"Medalhão Carne", preco:12},
+    {nome:"Carne com Legumes", preco:14},{nome:"Kafta com Queijo", preco:14},{nome:"Cupim com Queijo", preco:14},{nome:"Contra Filé", preco:14},
+    {nome:"Coca 200ml", preco:3},{nome:"Coca KS", preco:4},{nome:"Coca 350ml Normal", preco:6},{nome:"Coca 350ml Zero", preco:6},
+    {nome:"Suco Del Valle", preco:5},{nome:"Tubaína 600ml", preco:5},{nome:"Coca 600ml Normal", preco:7},{nome:"Coca 600ml Zero", preco:7},
+    {nome:"Coca 1L", preco:10},{nome:"Coca 2L", preco:16},{nome:"Água sem Gás", preco:4},{nome:"Água com Gás", preco:4},
+    {nome:"Suco Natural", preco:12, sucoNatural: true},
+    {nome:"Fanta Lata", preco:6},{nome:"Spirit", preco:6},{nome:"Tubaína 2L", preco:8},
+    {nome:"Skol Lata 350ml", preco:6},{nome:"Brahma Lata 350ml", preco:6},{nome:"Heineken Lata", preco:10},
+    {nome:"Arroz Grande", preco:10},{nome:"Meio Arroz", preco:6},{nome:"Porção de Mandioca", preco:4},
+    {nome:"Jantinha com 1 espetinho", preco:15, tipo:"jantinha", qtdEspetos:1, precoBase:15},
+    {nome:"Jantinha com 2 espetinhos", preco:25, tipo:"jantinha", qtdEspetos:2, precoBase:25},
+    {nome:"Combo 1 (3 espetos)", preco:35, combo:3, tipo:"combo"},
+    {nome:"Combo 2 (4 espetos)", preco:44, combo:4, tipo:"combo"},
+    {nome:"Combo 3 (6 espetos)", preco:66, combo:6, tipo:"combo"},
+    {nome:"Combo 4 (7 espetos)", preco:74, combo:7, tipo:"combo"}
+];
+
+let espetosDisponiveis = produtos.filter(p => [10,12,14].includes(p.preco) && !p.tipo);
+let pedido = {};
+let total = 0;
+let caixa = { Pix: 0, Dinheiro: 0, Cartão: 0 };
+let impressoraConfig = { pacote: "ru.a402d.rawbtprinter", endereco: "" };
+
+// --- Gerenciamento de pedidos por mesa (localStorage) ---
+function salvarPedidoMesa(mesa) {
+    if (!mesa) return;
+    let pedidosMesa = JSON.parse(localStorage.getItem("pedidosMesa") || "{}");
+    // Salva apenas os itens e o total (não salva o estado do caixa)
+    let dadosPedido = {};
+    for (let key in pedido) {
+        dadosPedido[key] = JSON.parse(JSON.stringify(pedido[key]));
+    }
+    pedidosMesa[mesa] = {
+        pedido: dadosPedido,
+        total: total,
+        cliente: document.getElementById("cliente").value,
+        tipo: document.getElementById("tipo").value
+    };
+    localStorage.setItem("pedidosMesa", JSON.stringify(pedidosMesa));
+}
+
+function carregarPedidoMesa(mesa) {
+    let pedidosMesa = JSON.parse(localStorage.getItem("pedidosMesa") || "{}");
+    if (!pedidosMesa[mesa]) return false;
+    let dados = pedidosMesa[mesa];
+    pedido = dados.pedido;
+    total = dados.total;
+    document.getElementById("cliente").value = dados.cliente || "";
+    document.getElementById("tipo").value = dados.tipo || "Consumo";
+    atualizar();
+    return true;
+}
+
+function removerPedidoMesa(mesa) {
+    let pedidosMesa = JSON.parse(localStorage.getItem("pedidosMesa") || "{}");
+    delete pedidosMesa[mesa];
+    localStorage.setItem("pedidosMesa", JSON.stringify(pedidosMesa));
+}
+
+// Evento de carregar pedido da mesa
+document.getElementById("btnCarregarMesa").addEventListener("click", () => {
+    let mesa = document.getElementById("mesa").value.trim();
+    if (!mesa) { alert("Digite o número da mesa primeiro."); return; }
+    if (carregarPedidoMesa(mesa)) {
+        alert(`Pedido da mesa ${mesa} carregado com sucesso!`);
+    } else {
+        alert(`Nenhum pedido em aberto para a mesa ${mesa}.`);
+    }
+});
+
+// Salvar automaticamente sempre que o pedido mudar (a cada adição/remoção)
+function autoSalvarPedido() {
+    let mesa = document.getElementById("mesa").value.trim();
+    if (mesa && Object.keys(pedido).length > 0) {
+        salvarPedidoMesa(mesa);
+    } else if (mesa && Object.keys(pedido).length === 0) {
+        removerPedidoMesa(mesa);
+    }
+}
+
+// Função para imprimir apenas para a cozinha (sem valores, senha, pagamento)
+function imprimirCozinha() {
+    if (total === 0) { alert("Nenhum item no pedido para imprimir."); return; }
+    let mesa = document.getElementById("mesa").value || "Não informada";
+    let cliente = document.getElementById("cliente").value || "Não informado";
+    let texto = "=== PEDIDO PARA COZINHA ===\n";
+    texto += `Mesa: ${mesa}\n`;
+    texto += `Cliente: ${cliente}\n`;
+    texto += "------------------------\n";
+    texto += "ITENS:\n";
+    for (let key in pedido) {
+        let item = pedido[key];
+        texto += `${item.qtd}x ${item.nome}\n`;
+    }
+    texto += "========================\n";
+    enviarParaImpressora(texto);
+}
+
+// --- Demais funções do sistema (mantidas e adaptadas) ---
+function carregarConfigImpressora() {
+    let saved = localStorage.getItem("impressoraConfig");
+    if (saved) {
+        try {
+            let config = JSON.parse(saved);
+            impressoraConfig.pacote = config.pacote || "ru.a402d.rawbtprinter";
+            impressoraConfig.endereco = config.endereco || "";
+        } catch(e) {}
+    }
+}
+function salvarConfigImpressora() { localStorage.setItem("impressoraConfig", JSON.stringify(impressoraConfig)); }
+function abrirConfigImpressora() {
+    document.getElementById("configPacote").value = impressoraConfig.pacote;
+    document.getElementById("configEndereco").value = impressoraConfig.endereco;
+    document.getElementById("modalConfig").style.display = "flex";
+}
+function fecharConfigImpressora() { document.getElementById("modalConfig").style.display = "none"; }
+function salvarConfig() {
+    impressoraConfig.pacote = document.getElementById("configPacote").value.trim();
+    impressoraConfig.endereco = document.getElementById("configEndereco").value.trim();
+    if (!impressoraConfig.endereco) {
+        alert("❌ O endereço MAC é obrigatório para impressão. Configure-o.");
+        return;
+    }
+    salvarConfigImpressora();
+    alert(`Configuração salva!\nPacote: ${impressoraConfig.pacote}\nMAC: ${impressoraConfig.endereco}`);
+    fecharConfigImpressora();
+}
+function enviarParaImpressora(texto) {
+    if (!impressoraConfig.endereco) {
+        alert("❌ Endereço MAC não configurado. Clique em ⚙️ Configurar Impressora e adicione o MAC.");
+        return false;
+    }
+    try {
+        let url = `rawbt://print?text=${encodeURIComponent(texto)}&address=${encodeURIComponent(impressoraConfig.endereco)}`;
+        window.location.href = url;
+        return true;
+    } catch(e) {
+        alert("Erro ao enviar para impressora: " + e.message);
+        return false;
+    }
+}
+function testarImpressora() {
+    if (!impressoraConfig.endereco) { alert("Configure o endereço MAC primeiro."); return; }
+    let textoTeste = "=== TESTE DE IMPRESSÃO ===\nEspetinho do Dri\nMAC: " + impressoraConfig.endereco + "\nSe funcionar, a impressora está OK!\n==========================";
+    enviarParaImpressora(textoTeste);
+}
+
+function render() {
+    let html = "";
+    produtos.forEach((p, i) => {
+        let precoExibicao = "";
+        if (p.tipo === "jantinha") precoExibicao = `- R$ ${p.precoBase} (base + diferenças)`;
+        else if (p.tipo === "combo") precoExibicao = `- R$ ${p.preco} (base + diferenças)`;
+        else precoExibicao = `- R$ ${p.preco}`;
+        html += `<div class="card">${p.nome} ${precoExibicao}<div class="qtd"><button onclick="menos(${i})">-</button><span id="qtd${i}">0</span><button onclick="mais(${i})">+</button></div></div>`;
+    });
+    document.getElementById("produtos").innerHTML = html;
+}
+
+function mostrarSeletorEspetosQuantidade(produto) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById("modalSelecao");
+        const titulo = document.getElementById("modalTitulo");
+        const container = document.getElementById("listaItensModal");
+        const statusDiv = document.getElementById("statusExcedido");
+        const qtdNecessaria = produto.tipo === "jantinha" ? produto.qtdEspetos : produto.combo;
+        titulo.innerText = `${produto.nome} - Distribua ${qtdNecessaria} espeto(s)`;
+        let html = "";
+        espetosDisponiveis.forEach((item, idx) => {
+            html += `<div class="item-quantidade"><label>${item.nome} - R$ ${item.preco.toFixed(2)}</label><button type="button" onclick="alterarQuantidadeEspeto(${idx}, -1)">-</button><input type="number" id="qtd_${idx}" value="0" min="0" max="${qtdNecessaria}" step="1"><button type="button" onclick="alterarQuantidadeEspeto(${idx}, 1)">+</button></div>`;
+        });
+        container.innerHTML = html;
+        function atualizarStatus() {
+            let totalSelecionado = 0;
+            for (let i = 0; i < espetosDisponiveis.length; i++) {
+                const input = document.getElementById(`qtd_${i}`);
+                if (input) totalSelecionado += parseInt(input.value) || 0;
+            }
+            if (totalSelecionado > qtdNecessaria) {
+                statusDiv.innerText = `⚠️ EXCEDIDO! Você selecionou ${totalSelecionado} de ${qtdNecessaria} permitidos.`;
+                statusDiv.style.color = "#e74c3c";
+            } else {
+                statusDiv.innerText = `Selecionados: ${totalSelecionado} de ${qtdNecessaria}`;
+                statusDiv.style.color = "#2ecc71";
+            }
+        }
+        for (let i = 0; i < espetosDisponiveis.length; i++) {
+            const input = document.getElementById(`qtd_${i}`);
+            if (input) {
+                input.addEventListener("input", function() {
+                    let val = parseInt(this.value) || 0;
+                    if (val < 0) this.value = 0;
+                    if (val > qtdNecessaria) this.value = qtdNecessaria;
+                    atualizarStatus();
+                });
+            }
+        }
+        window.alterarQuantidadeEspeto = (idx, delta) => {
+            const input = document.getElementById(`qtd_${idx}`);
+            if (input) {
+                let novoValor = (parseInt(input.value) || 0) + delta;
+                if (novoValor < 0) novoValor = 0;
+                if (novoValor > qtdNecessaria) novoValor = qtdNecessaria;
+                input.value = novoValor;
+                atualizarStatus();
+            }
+        };
+        atualizarStatus();
+        modal.style.display = "flex";
+        const btnConfirmar = document.getElementById("btnConfirmarModal");
+        const btnCancelar = document.getElementById("btnCancelarModal");
+        const newConfirmar = btnConfirmar.cloneNode(true);
+        const newCancelar = btnCancelar.cloneNode(true);
+        btnConfirmar.parentNode.replaceChild(newConfirmar, btnConfirmar);
+        btnCancelar.parentNode.replaceChild(newCancelar, btnCancelar);
+        newConfirmar.addEventListener("click", () => {
+            let totalSelecionado = 0;
+            const selecionados = [];
+            for (let i = 0; i < espetosDisponiveis.length; i++) {
+                const qtd = parseInt(document.getElementById(`qtd_${i}`).value) || 0;
+                if (qtd > 0) {
+                    totalSelecionado += qtd;
+                    selecionados.push({ nome: espetosDisponiveis[i].nome, preco: espetosDisponiveis[i].preco, quantidade: qtd });
+                }
+            }
+            if (totalSelecionado !== qtdNecessaria) { alert(`Você deve selecionar exatamente ${qtdNecessaria} espeto(s). Total atual: ${totalSelecionado}`); return; }
+            modal.style.display = "none";
+            resolve(selecionados);
+        });
+        newCancelar.addEventListener("click", () => { modal.style.display = "none"; resolve(null); });
+    });
+}
+
+function processarEspetosQuantidade(produto, espetosSelecionados) {
+    if (!espetosSelecionados) return null;
+    let diferenca = 0;
+    let listaDetalhes = [];
+    for (let esp of espetosSelecionados) {
+        if (esp.preco > 10) diferenca += (esp.preco - 10) * esp.quantidade;
+        listaDetalhes.push(`${esp.quantidade}x ${esp.nome}`);
+    }
+    let totalFinal = produto.tipo === "jantinha" ? produto.precoBase + diferenca : produto.preco + diferenca;
+    return { total: totalFinal, nomeExibicao: `${produto.nome} -> (${listaDetalhes.join(", ")})`, itensDetalhados: espetosSelecionados };
+}
+
+function adicionarSucoNatural(preco) {
+    let sabor = prompt("Digite o sabor do Suco Natural:");
+    if (!sabor) return null;
+    return { nome: `Suco Natural (${sabor})`, preco: preco };
+}
+
+async function mais(i) {
+    let p = produtos[i];
+    if (!p.tipo) {
+        if (p.sucoNatural) {
+            let suco = adicionarSucoNatural(p.preco);
+            if (!suco) return;
+            let chave = "suco_" + Date.now();
+            pedido[chave] = pedido[chave] || { qtd: 0, nome: suco.nome, precoUnitario: suco.preco };
+            pedido[chave].qtd++;
+        } else {
+            pedido[i] = pedido[i] || { qtd: 0, nome: p.nome, precoUnitario: p.preco };
+            pedido[i].qtd++;
+        }
+        atualizar(); autoSalvarPedido(); return;
+    }
+    if (pedido[i]) { pedido[i].qtd++; atualizar(); autoSalvarPedido(); return; }
+    let espetos = await mostrarSeletorEspetosQuantidade(p);
+    if (!espetos) return;
+    let resultado = processarEspetosQuantidade(p, espetos);
+    if (!resultado) return;
+    pedido[i] = { qtd: 1, nome: resultado.nomeExibicao, precoUnitario: resultado.total, itensDetalhados: resultado.itensDetalhados };
+    atualizar(); autoSalvarPedido();
+}
+
+function menos(i) {
+    if (!pedido[i]) return;
+    pedido[i].qtd--;
+    if (pedido[i].qtd <= 0) delete pedido[i];
+    atualizar(); autoSalvarPedido();
+}
+
+function atualizar() {
+    let htmlPedido = ""; total = 0;
+    for (let key in pedido) {
+        let item = pedido[key];
+        let subtotal = item.qtd * item.precoUnitario;
+        htmlPedido += `<div>${item.qtd}x ${item.nome} - R$ ${subtotal.toFixed(2)}</div>`;
+        total += subtotal;
+    }
+    document.getElementById("pedido").innerHTML = htmlPedido;
+    document.getElementById("total").innerText = total.toFixed(2);
+    produtos.forEach((p, idx) => { let span = document.getElementById("qtd"+idx); if(span) span.innerText = pedido[idx]?.qtd || 0; });
+}
+
+function cancelarPedido() {
+    if(confirm("Cancelar pedido?")) {
+        pedido = {};
+        atualizar();
+        let mesa = document.getElementById("mesa").value.trim();
+        if (mesa) removerPedidoMesa(mesa);
+        document.getElementById("mesa").value = "";
+        document.getElementById("cliente").value = "";
+    }
+}
+
+function montarTextoPedido(senha, trocoInfo = "") {
+    let mesa = document.getElementById("mesa").value, cliente = document.getElementById("cliente").value, tipo = document.getElementById("tipo").value;
+    let texto = "ESPETINHO DO DRI\n========================\n";
+    if(senha) texto += `SENHA: ${senha}\n`;
+    texto += `Mesa: ${mesa||"Não informada"}\nCliente: ${cliente||"Não informado"}\nTipo: ${tipo}\n------------------------\nITENS:\n`;
+    for(let key in pedido) {
+        let item = pedido[key];
+        texto += `${item.qtd}x ${item.nome} - R$ ${(item.qtd*item.precoUnitario).toFixed(2)}\n`;
+    }
+    texto += `------------------------\nTOTAL: R$ ${total.toFixed(2)}\n`;
+    if (trocoInfo) texto += trocoInfo + "\n";
+    texto += `========================\nObrigado! Volte sempre!\n`;
+    return texto;
+}
+
+function imprimirPedido() { if(total===0) alert("Nenhum item"); else enviarParaImpressora(montarTextoPedido()); }
+
+async function finalizarComSenha(tipoPagamento) {
+    if(total===0) { alert("Nenhum item no pedido!"); return; }
+    let valorRecebido = null, troco = null;
+    if (tipoPagamento === "Dinheiro") {
+        while (true) {
+            let input = prompt(`Total: R$ ${total.toFixed(2)}\nDigite o valor recebido em dinheiro (R$):`);
+            if (input === null) { alert("Pagamento cancelado."); return; }
+            valorRecebido = parseFloat(input.replace(",", "."));
+            if (isNaN(valorRecebido)) { alert("Valor inválido."); continue; }
+            if (valorRecebido < total) { alert(`Valor insuficiente. Faltam R$ ${(total - valorRecebido).toFixed(2)}.`); continue; }
+            troco = valorRecebido - total;
+            break;
+        }
+    }
+    let senha = prompt("Digite o número da senha do pedido:");
+    if(!senha || senha.trim()==="") { alert("Senha não informada. Pedido cancelado."); return; }
+    let itensSalvar = {};
+    for(let key in pedido) {
+        let item = pedido[key];
+        itensSalvar[key] = { qtd: item.qtd, nome: item.nome, precoUnitario: item.precoUnitario };
+        if(item.itensDetalhados) itensSalvar[key].itensDetalhados = item.itensDetalhados;
+    }
+    let venda = {
+        mesa: document.getElementById("mesa").value, cliente: document.getElementById("cliente").value,
+        tipo: document.getElementById("tipo").value, pagamento: tipoPagamento, senha: senha,
+        itens: itensSalvar, total: total, dataHora: new Date().toISOString()
+    };
+    if (troco !== null) { venda.valorRecebido = valorRecebido; venda.troco = troco; }
+    db.ref("vendas").push(venda);
+    caixa[tipoPagamento] += total;
+    let trocoInfo = (troco !== null) ? `Valor recebido: R$ ${valorRecebido.toFixed(2)}\nTroco: R$ ${troco.toFixed(2)}` : "";
+    let texto = montarTextoPedido(senha, trocoInfo) + `\nPagamento: ${tipoPagamento}\n`;
+    enviarParaImpressora(texto);
+    pedido = {};
+    atualizar();
+    let mesa = document.getElementById("mesa").value.trim();
+    if (mesa) removerPedidoMesa(mesa);
+    document.getElementById("mesa").value = "";
+    document.getElementById("cliente").value = "";
+    let msg = `Venda finalizada! Total: R$ ${total.toFixed(2)} - ${tipoPagamento} - Senha: ${senha}`;
+    if (troco !== null) msg += `\nTroco: R$ ${troco.toFixed(2)}`;
+    alert(msg);
+}
+
+function solicitarPagamento(tipo) { finalizarComSenha(tipo); }
+
+function fecharCaixa() {
+    let totalGeral = caixa.Pix + caixa.Dinheiro + caixa.Cartão;
+    let msg = `=== FECHAMENTO DE CAIXA ===\n💰 Pix: R$ ${caixa.Pix.toFixed(2)}\n💵 Dinheiro: R$ ${caixa.Dinheiro.toFixed(2)}\n💳 Cartão: R$ ${caixa.Cartão.toFixed(2)}\n----------------------------\n🔹 TOTAL GERAL: R$ ${totalGeral.toFixed(2)}\n============================\nDeseja zerar os valores após fechar?`;
+    if(confirm(msg)) { caixa.Pix=0; caixa.Dinheiro=0; caixa.Cartão=0; alert("Caixa zerado!"); }
+    else alert("Valores mantidos.");
+}
+
+function abrirModalPagamento() { if(total===0) alert("Nenhum item"); else document.getElementById("modalPagamento").style.display = "flex"; }
+function fecharModalPagamento() { document.getElementById("modalPagamento").style.display = "none"; }
+
+async function gerarRelatorioFinal() {
+    const modal = document.getElementById("modalRelatorio");
+    const conteudo = document.getElementById("conteudoRelatorio");
+    conteudo.innerHTML = "Carregando vendas...";
+    modal.style.display = "flex";
+    try {
+        const snapshot = await db.ref("vendas").once("value");
+        const vendas = snapshot.val();
+        if (!vendas) { conteudo.innerHTML = "Nenhuma venda registrada ainda."; return; }
+        let totalVendas = 0, somaTotal = 0, somaPix = 0, somaDinheiro = 0, somaCartao = 0;
+        let vendasPorDia = {};
+        for (let key in vendas) {
+            const venda = vendas[key];
+            totalVendas++;
+            somaTotal += venda.total;
+            if (venda.pagamento === "Pix") somaPix += venda.total;
+            else if (venda.pagamento === "Dinheiro") somaDinheiro += venda.total;
+            else if (venda.pagamento === "Cartão") somaCartao += venda.total;
+            if (venda.dataHora) { let data = venda.dataHora.split("T")[0]; vendasPorDia[data] = (vendasPorDia[data] || 0) + venda.total; }
+        }
+        let texto = "=== RELATÓRIO FINAL DO EXPEDIENTE ===\n\n📅 Período: Todas as vendas\n📊 Total de Vendas: " + totalVendas + "\n💰 Total Geral: R$ " + somaTotal.toFixed(2) + "\n\n--- Por Forma de Pagamento ---\n💳 Pix: R$ " + somaPix.toFixed(2) + "\n💵 Dinheiro: R$ " + somaDinheiro.toFixed(2) + "\n💳 Cartão: R$ " + somaCartao.toFixed(2) + "\n\n--- Vendas por Dia ---\n";
+        for (let data in vendasPorDia) texto += data + ": R$ " + vendasPorDia[data].toFixed(2) + "\n";
+        texto += "\n============================";
+        conteudo.innerHTML = texto;
+    } catch (error) { conteudo.innerHTML = "Erro ao carregar vendas: " + error.message; }
+}
+function imprimirRelatorio() {
+    const texto = document.getElementById("conteudoRelatorio").innerText;
+    if (texto && texto !== "Carregando vendas..." && texto !== "Nenhuma venda registrada ainda.") enviarParaImpressora(texto);
+    else alert("Nenhum relatório para imprimir.");
+}
+function fecharModalRelatorio() { document.getElementById("modalRelatorio").style.display = "none"; }
+
+// Eventos
+document.getElementById("btnPagamentoPix").addEventListener("click", () => { fecharModalPagamento(); finalizarComSenha('Pix'); });
+document.getElementById("btnPagamentoDinheiro").addEventListener("click", () => { fecharModalPagamento(); finalizarComSenha('Dinheiro'); });
+document.getElementById("btnPagamentoCartao").addEventListener("click", () => { fecharModalPagamento(); finalizarComSenha('Cartão'); });
+document.getElementById("btnCancelarPagamento").addEventListener("click", fecharModalPagamento);
+document.getElementById("btnFecharPedido").addEventListener("click", abrirModalPagamento);
+document.getElementById("btnSalvarConfig").addEventListener("click", salvarConfig);
+document.getElementById("btnTestarConfig").addEventListener("click", testarImpressora);
+document.getElementById("btnFecharConfig").addEventListener("click", fecharConfigImpressora);
+document.getElementById("btnImprimirRelatorio").addEventListener("click", imprimirRelatorio);
+document.getElementById("btnFecharRelatorio").addEventListener("click", fecharModalRelatorio);
+
+carregarConfigImpressora();
+render();
+</script>
+</body>
+</html>
